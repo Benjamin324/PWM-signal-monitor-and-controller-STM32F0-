@@ -86,6 +86,10 @@ void SystemClock48MHz( void )
 //SPI HAL setup
 SPI_HandleTypeDef SPI_Handle;
 
+//Debounce functionality
+//volatile int btnState = GPIOA->ODR;
+//int prevBtnState = 0;
+
 
 // Character specifications for LED Display (1 row = 8 bytes = 1 ASCII character)
 // Example: to display '4', retrieve 8 data bytes stored in Characters[52][X] row
@@ -298,6 +302,8 @@ void SelectExternalSource(void);
 void IRQ_Config(void);
 void TIM2_Config();
 
+//debounce
+int debounce(void);
 
 
 int
@@ -380,6 +386,7 @@ void ADC_Init() {
 	ADC1->CR = ADC_CR_ADEN;
 	//wait for ADRDY = 1 before proceeding with the conversion
 	while( !(ADC1->ISR &= ADC_ISR_ADRDY) );
+	ADC1->SMPR = 3;
 }
 
 void DAC_Init() {
@@ -436,11 +443,11 @@ void led_Startup_Config(void){
 	//Drive PB11 low. GPIOB->BSSR = 1
     GPIOB->BSRR |= GPIO_BSRR_BR_11;
 	//Run a 40k for loop iteration or implement a 10ms timer
-    delay(10);
+    delay(100);
 	//Drive PB11 high GPIOB->IDR11 = 1
     GPIOB->ODR = GPIO_ODR_11;
 	//Run a 40k for loop iteration or implement a 10ms timer
-    delay(10);
+    delay(100);
 	//Send initialization commands to LED Display
     for ( unsigned int i = 0; i < sizeof( oled_init_cmds ); i++ )
     {
@@ -542,68 +549,80 @@ void refresh_OLED( void )
 */
 	//--------------------------------------------------------
 //COMMMENTED OUT
-// Buffer size = at most 16 characters per PAGE + terminating '\0'
-	   char Buffer[17];
+	// Buffer size = at most 16 characters per PAGE + terminating '\0'
+		   char Buffer[17];
 
-    //snprintf( Buffer, sizeof( Buffer ), "R: %5u Ohms", Res );
-    /* Buffer now contains your character ASCII codes for LED Display
-       - select PAGE (LED Display line) and set starting SEG (column)
-       - for each c = ASCII code = Buffer[0], Buffer[1], ...,
-           send 8 bytes in Characters[c][0-7] to LED Display
-    */
-    //Select page
-
-
-
-    snprintf( Buffer, sizeof( Buffer ), "%-16s",timer );
-
-    	oled_Write_Cmd(0xB0);
-    	oled_Write_Cmd(0x03);
-    	oled_Write_Cmd(0x10);
-
-            for(int i = 0; (Buffer[i] != '\0'); i++){
-                for( int j = 0; j <= 7; j++){
-                    oled_Write_Data( Characters [Buffer[i]] [j]);
-                }
-            }
-
-           snprintf( Buffer, sizeof( Buffer ), "%-16s",Fn );
-           oled_Write_Cmd(0xB1);
-               	oled_Write_Cmd(0x03);
-               	oled_Write_Cmd(0x10);
-
-                       for(int i = 0; (Buffer[i] != '\0'); i++){
-                           for( int j = 0; j <= 7; j++){
-                               oled_Write_Data( Characters [Buffer[i]] [j]);
-                           }
-                       }
+	    //snprintf( Buffer, sizeof( Buffer ), "R: %5u Ohms", Res );
+	    /* Buffer now contains your character ASCII codes for LED Display
+	       - select PAGE (LED Display line) and set starting SEG (column)
+	       - for each c = ASCII code = Buffer[0], Buffer[1], ...,
+	           send 8 bytes in Characters[c][0-7] to LED Display
+	    */
+	    //Select page
 
 
 
-                       snprintf( Buffer, sizeof( Buffer ), "<-" );
-  if(signalSource){//555 timer
+	    snprintf( Buffer, sizeof( Buffer ), "R: %5u Ohms", Res );
+
+	    	oled_Write_Cmd(0xB2);
+	    	oled_Write_Cmd(0x03);
+	    	oled_Write_Cmd(0x10);
+
+	            for(int i = 0; (Buffer[i] != '\0'); i++){
+	                for( int j = 0; j <= 7; j++){
+	                    oled_Write_Data( Characters [Buffer[i]] [j]);
+	                }
+	            }
+
+	    snprintf( Buffer, sizeof( Buffer ), "F: %5u Hz", Freq );
+	    /* Buffer now contains your character ASCII codes for LED Display
+	       - select PAGE (LED Display line) and set starting SEG (column)
+	       - for each c = ASCII code = Buffer[0], Buffer[1], ...,
+	           send 8 bytes in Characters[c][0-7] to LED Display
+	    */
+	    oled_Write_Cmd(0xB4);
+		oled_Write_Cmd(0x03);
+		oled_Write_Cmd(0x10);
+
+		//oled_Write_Cmd(0xB4);
+	        for(int i = 0; (Buffer[i] != '\0'); i++){
+	            for( int j = 0; j <= 7; j++){
+	                oled_Write_Data( Characters [Buffer[i]] [j]);
+	            }
+	        }
 
 
 
-	      	oled_Write_Cmd(0xB0);
-	      	oled_Write_Cmd(0x07);
-	      	oled_Write_Cmd(0x20);
 
-	              for(int i = 0; (Buffer[i] != '\0'); i++){
-	                  for( int j = 0; j <= 7; j++){
-	                      oled_Write_Data( Characters [Buffer[i]] [j]);
-	                  }
+	  if(signalSource){//555 timer
+	snprintf( Buffer, sizeof( Buffer ), "%-16s",timer );
+
+	  }
+	  else{
+		  snprintf( Buffer, sizeof( Buffer ), "%-16s",Fn );
+	  }
+	      /* Buffer now contains your character ASCII codes for LED Display
+	         - select PAGE (LED Display line) and set starting SEG (column)
+	         - for each c = ASCII code = Buffer[0], Buffer[1], ...,
+	             send 8 bytes in Characters[c][0-7] to LED Display
+	      */
+	     oled_Write_Cmd(0xB0);
+	  	oled_Write_Cmd(0x03);
+	  	oled_Write_Cmd(0x10);
+
+	  	//oled_Write_Cmd(0xB4);
+	          for(int i = 0; (Buffer[i] != '\0'); i++){
+	              for( int j = 0; j <= 7; j++){
+	                  oled_Write_Data( Characters [Buffer[i]] [j]);
 	              }
-
-  }
-  else{
-	  oled_Write_Cmd(0xB1);
-	  	      	oled_Write_Cmd(0x07);
-	  	      	oled_Write_Cmd(0x20);
-  }
+	          }
+	          /* Wait for ~100 ms (for example) to get ~10 frames/sec refresh rate
+	                 - You should use TIM3 to implement this delay (e.g., via polling)
+	              */
 
 
-          delay(600);
+
+          delay(100);
 }
 
 
@@ -881,6 +900,7 @@ void TIM2_IRQHandler()
         trace_printf("\n*** Overflow! ***\n");
 
         TIM2->SR &= ~(TIM_SR_UIF);              // Clear update interrupt flag
+        TIM2->CNT = 0;
         TIM2->CR1 |= TIM_CR1_CEN;               // Restart stopped timer
     }
 }
