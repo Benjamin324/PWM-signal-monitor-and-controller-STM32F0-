@@ -226,7 +226,7 @@ unsigned char oled_init_cmds[] =
 };
 
 //Global variables
-unsigned int Freq = 0; //Measured frequency value
+unsigned int Freq = 2343; //Measured frequency value
 unsigned int Res = 0; //Measured resistance value
 
 //Peripheral Init declaration
@@ -249,6 +249,7 @@ main(int argc, char* argv[])
 	spi_Init();
 	led_Startup_Config();
 	while(1){
+
 	refresh_OLED();
 	Freq=Freq+1;
 	}
@@ -429,7 +430,7 @@ void refresh_OLED( void )
 	/* Wait for ~100 ms (for example) to get ~10 frames/sec refresh rate
        - You should use TIM3 to implement this delay (e.g., via polling)
     */
-   for(int i = 0; i < 100; i++){}
+   for(int i = 0; i < 10000; i++){}
 
 
 }
