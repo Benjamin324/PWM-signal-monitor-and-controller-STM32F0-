@@ -1,5 +1,5 @@
 /*Author(s): Spencer Renwick, Benjamin Amadi
- * Description: Establishes only OLED display functionality over SPI
+ * Description: Implements a PWM controller on a stm32f0discovery board
  * Undergraduate lab project for ECE 355 @University of Victoria
  * */
 
@@ -21,6 +21,7 @@
 //Clock boosting function
 //Present in every file
 void SystemClock48MHz( void )
+
 {
 //
 // Disable the PLL
@@ -65,8 +66,9 @@ void SystemClock48MHz( void )
     SystemCoreClockUpdate();
 
 }
-//Definitions
 
+//Definitions
+//
 #define POT_MAX_RES 5000.0f // measured with a multimeter, 680ohms across pot pins, about 1.6kohms when pot set to middle of the turning wheel?
 #define POT_MAX_VOL 3.321f // measured with a multimeter, 3.321V across pot pins. Lower limit is 0V
 
@@ -268,6 +270,11 @@ void oled_Write_Data(unsigned char);
 
 //Application(SPI Display) functions declaration
 void refresh_OLED( void );
+void TIM3_Init(void);
+void delay (int delay);
+
+// Buffer size = at most 16 characters per PAGE + terminating '\0'
+    char Buffer[17];
 
 //ADC / DAC
 void ADC_Init(void);
@@ -294,14 +301,16 @@ main(int argc, char* argv[])
 	        __STM32F0_DEVICE_VERSION_MAIN,
 	        __STM32F0_DEVICE_VERSION_SUB1,
 	        __STM32F0_DEVICE_VERSION_SUB2 );
-
+	TIM2_Config();
+	TIM3_Init();
+	IRQ_Config();
 	gpio_Init();
 	ADC_Init();
 	DAC_Init();
 	spi_Init();
 	led_Startup_Config();
-	IRQ_Config();
-	TIM2_Config();
+
+
 	while(1){
 
 		//read adc potentiometer voltage through polling
@@ -406,17 +415,17 @@ void spi_Init( void ){
 
 }
 //Author: Benjamin Amadi
-//Purpose: Manufacterer recommended startup procedure for SSD1306 OLED
+//Purpose: Manufacturer recommended startup procedure for SSD1306 OLED
 //Registers/Peripherals accessed: GPIOB11, SPI2
 void led_Startup_Config(void){
 	//Drive PB11 low. GPIOB->BSSR = 1
     GPIOB->BSRR |= GPIO_BSRR_BR_11;
 	//Run a 40k for loop iteration or implement a 10ms timer
-    for(int i = 0; i < 40000; i++){}
+    delay(10);
 	//Drive PB11 high GPIOB->IDR11 = 1
     GPIOB->ODR = GPIO_ODR_11;
 	//Run a 40k for loop iteration or implement a 10ms timer
-     for(int i = 0; i < 40000; i++){}
+    delay(10);
 	//Send initialization commands to LED Display
     for ( unsigned int i = 0; i < sizeof( oled_init_cmds ); i++ )
     {
@@ -508,8 +517,7 @@ void refresh_OLED( void )
 {
 
 
-    // Buffer size = at most 16 characters per PAGE + terminating '\0'
-    char Buffer[17];
+
     //snprintf( Buffer, sizeof( Buffer ), "R: %5u Ohms", Res );
     /* Buffer now contains your character ASCII codes for LED Display
        - select PAGE (LED Display line) and set starting SEG (column)
@@ -550,10 +558,7 @@ void refresh_OLED( void )
         }
 
 
-	/* Wait for ~100 ms (for example) to get ~10 frames/sec refresh rate
-       - You should use TIM3 to implement this delay (e.g., via polling)
-    */
-   for(int i = 0; i < 100; i++){}
+
 
   if(signalSource){
 snprintf( Buffer, sizeof( Buffer ), "555 Timer" );
@@ -577,7 +582,11 @@ snprintf( Buffer, sizeof( Buffer ), "555 Timer" );
                   oled_Write_Data( Characters [Buffer[i]] [j]);
               }
           }
+          /* Wait for ~100 ms (for example) to get ~10 frames/sec refresh rate
+                 - You should use TIM3 to implement this delay (e.g., via polling)
+              */
 
+          delay(100);
 }
 
 
@@ -657,6 +666,9 @@ void EXTI0_1_IRQHandler() {
 
 }
 
+//Author(s):
+//Purpose:
+//Registers/Peripherals Accessed:
 
 void TIM2_Config()
 {
@@ -708,6 +720,14 @@ void TIM2_Config()
     TIM2->DIER |= TIM_DIER_UIE;
 }
 
+
+
+
+
+
+//Author(s):
+//Purpose:
+//Registers/Peripherals Accessed:
 
 //
 //  Interrupt handler for function generator or 555 timer
@@ -823,6 +843,10 @@ void EXTI2_3_IRQHandler()
     }
 }
 
+
+//Author(s):
+//Purpose:
+//Registers/Peripherals Accessed:
 //
 // This handler is declared in system/src/cmsis/vectors_stm32f0xx.c
 //
@@ -838,6 +862,27 @@ void TIM2_IRQHandler()
         TIM2->SR &= ~(TIM_SR_UIF);              // Clear update interrupt flag
         TIM2->CR1 |= TIM_CR1_CEN;               // Restart stopped timer
     }
+}
+
+
+//Author: Benjamin Amadi
+//Purpose: Init TIM3
+//Registers/Peripherals accessed: RCC,TIM3
+//https://blog.embeddedexpert.io/working-with-stm32-and-timers-delay-using-timer/
+
+void TIM3_Init(void){
+	RCC->APB1ENR |= RCC_APB1ENR_TIM3EN;
+	TIM3->PSC=48000000/1000;
+	TIM3->ARR=63999;
+	TIM3->CNT=0;
+	TIM3->CR1=1;
+
+}
+
+void delay (int delay){
+	TIM3->ARR=delay;//to b changed to input variable
+	while(!(TIM3->SR&TIM_SR_UIF)){} //wait UIF to be set
+	TIM3->SR&=~TIM_SR_UIF;
 }
 
 
