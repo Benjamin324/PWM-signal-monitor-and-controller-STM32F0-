@@ -253,7 +253,7 @@ volatile uint32_t timerPulses = 0;
 volatile uint32_t timerTriggered = 0;
 
 // global variable, signal source set to function generator by default
-volatile uint16_t signalSource = FUNCTION_GENERATOR;
+volatile uint16_t signalSource = FUNCTION_GENERATOR; // FUNCTION_GENERATOR or TIMER_555
 
 
 //Peripheral Init declaration
@@ -274,9 +274,8 @@ uint16_t ADC_Read(void);
 void DAC_Init(void);
 void DAC_Write(uint16_t);
 
-//Signal select, to be implemented
+//Signal select
 void SelectExternalSource(void);
-uint16_t GetCurrentSignalSource(void);
 
 //Frequency Measurement
 void IRQ_Config(void);
@@ -578,6 +577,8 @@ void IRQ_Config(void)
     GPIOB->MODER &= 0xFFFFFF6F;		// Set PB3 as an input with no pull-up/down
     GPIOB->PUPDR &= 0xFFFFFF6F;
 
+    // Select PA0, PB2, PB3 as the interrupt source
+    SYSCFG->EXTICR[0] = 0x00001100;
 
     EXTI->IMR |= ((uint32_t)0x00000001);    // user button Interrupt enabled
     EXTI->RTSR |= ((uint32_t)0x00000001);   // Rising-edge trigger
@@ -588,51 +589,32 @@ void IRQ_Config(void)
 void SelectExternalSource()
 {
 
-//
+
 // Disable both frequency measurement inputs
-//
+
     EXTI->IMR &= ~((uint32_t)0x0000000C);
     EXTI->RTSR &= ~((uint32_t)0x0000000C);
 
-//
-// Set priority of IRQ6 to max
-//
-    NVIC->IP[1] |= ((uint32_t)0x00FF0000 );
+// Set NVIC Priorities
 
+    NVIC_SetPriority(EXTI0_1_IRQn, 1);
+    NVIC_SetPriority(EXTI2_3_IRQn, 2);
 
-//
 // Enable IRQ Channel for EXTI2(IRQ6)
-//
-    NVIC->ISER[0] = (uint32_t)0X00000060;
 
-    //NVIC_EnableIRQ(EXTI2_3_IRQn);
-
-
-//
-// Specify IRQ Priority for EXTI1 = IRQ6
-//
-    NVIC->IP[1] = ((uint32_t)0xFF00FFFF);
+    NVIC_EnableIRQ(EXTI0_1_IRQn);
+    NVIC_EnableIRQ(EXTI2_3_IRQn);
 
 
-//
 // Configure EXTI2 line for function generator signal
-//
-
-
 
     if( signalSource == FUNCTION_GENERATOR ) {
-    	EXTI->IMR |= ((uint32_t)0x00000004);    // Interrupt enabled
+    	EXTI->IMR |= ((uint32_t)0x00000004);    // function gen EXTI2 Interrupt enabled
     	EXTI->RTSR |= ((uint32_t)0x00000004);   // Rising-edge trigger
     } else { // TIMER_555
-    	EXTI->IMR |= ((uint32_t)0x00000008);    // Interrupt enabled
+    	EXTI->IMR |= ((uint32_t)0x00000008);    // 555 timer EXTI3 Interrupt enabled
     	EXTI->RTSR |= ((uint32_t)0x00000008);   // Rising-edge trigger
     }
-
-//
-// Select PA0, PB2, PB3 as the interrupt source
-//
-    //SYSCFG->EXTICR[0] = 0x00001100;
-    SYSCFG->EXTICR[0] = 0x00000100;
 
 }
 
@@ -644,7 +626,7 @@ void EXTI0_1_IRQHandler() {
 
 		signalSource ^= 1;
 
-		trace_printf("user button pressed");
+		trace_printf("USER Button Pressed\n");
 
 		SelectExternalSource();
 	}
@@ -753,7 +735,7 @@ void EXTI2_3_IRQHandler()
             Freq = (unsigned int)(round(sigFrequency));
 
 
-            //trace_printf( "%10d %8.1f\r", timerPulses, sigFrequency );
+            trace_printf( "%10d %8.1f\r", timerPulses, sigFrequency );
 
 //
 // Unmask EXTI2 interrupts
@@ -765,6 +747,55 @@ void EXTI2_3_IRQHandler()
 // Clear pending interrupt flag
 //
         EXTI->PR = EXTI_PR_PR2;
+
+    }
+    else if((EXTI->PR &  EXTI_PR_PR3 ) != 0) { // 555TIMER interrupt was triggered instead
+
+    	//
+    	// Stop timer
+    	//
+    	        TIM2->CR1 &= ~(TIM_CR1_CEN);
+
+    	//
+    	// First edge reset the count and start the timer
+    	//
+    	        if (timerTriggered == 0)
+    	        {
+    	            timerPulses = 0;
+    	            timerTriggered = 1;
+
+    	            TIM2->CNT = 0x00000000;             // Clear count register
+    	            TIM2->CR1 |= TIM_CR1_CEN;           // Start timer
+    	        }
+
+    	//
+    	// Second edge stop the counter and compute the period and frequency
+    	//
+    	        else
+    	        {
+    	            timerPulses = TIM2->CNT;
+    	            int_mask = EXTI->IMR &  EXTI_IMR_MR3;
+    	            EXTI->IMR &= ~EXTI_IMR_MR3;              // Mask EXTI3 interrupts
+
+
+    	            timerTriggered = 0;
+    	            sigFrequency = ((double)SystemCoreClock)/ ((double)timerPulses);
+    	            Freq = (unsigned int)(round(sigFrequency));
+
+
+    	            trace_printf( "%10d %8.1f\r", timerPulses, sigFrequency );
+
+    	//
+    	// Unmask EXTI3 interrupts
+    	//
+    	            EXTI->IMR |= ( EXTI->IMR & ~EXTI_IMR_MR3 ) | int_mask;
+    	        }
+
+    	//
+    	// Clear pending interrupt flag
+    	//
+    	        EXTI->PR = EXTI_PR_PR3;
+
     }
 }
 
@@ -782,66 +813,6 @@ void TIM2_IRQHandler()
 
         TIM2->SR &= ~(TIM_SR_UIF);              // Clear update interrupt flag
         TIM2->CR1 |= TIM_CR1_CEN;               // Restart stopped timer
-    }
-}
-
-void EXTI3_3_IRQHandler() {
-    double
-        sigFrequency = 0;
-
-    unsigned int
-        int_mask;
-
-//
-// Check if EXTI3 interrupt pending flag is indeed set
-//
-    if ((EXTI->PR &  EXTI_PR_PR3 ) != 0)
-    {
-
-//
-// Stop timer
-//
-        TIM2->CR1 &= ~(TIM_CR1_CEN);
-
-//
-// First edge reset the count and start the timer
-//
-        if (timerTriggered == 0)
-        {
-            timerPulses = 0;
-            timerTriggered = 1;
-
-            TIM2->CNT = 0x00000000;             // Clear count register
-            TIM2->CR1 |= TIM_CR1_CEN;           // Start timer
-        }
-
-//
-// Second edge stop the counter and compute the period and frequency
-//
-        else
-        {
-            timerPulses = TIM2->CNT;
-            int_mask = EXTI->IMR &  EXTI_IMR_MR3;
-            EXTI->IMR &= ~EXTI_IMR_MR3;              // Mask EXTI3 interrupts
-
-
-            timerTriggered = 0;
-            sigFrequency = ((double)SystemCoreClock)/ ((double)timerPulses);
-            Freq = (unsigned int)(round(sigFrequency));
-
-
-            trace_printf( "%10d %8.1f\r", timerPulses, sigFrequency );
-
-//
-// Unmask EXTI3 interrupts
-//
-            EXTI->IMR |= ( EXTI->IMR & ~EXTI_IMR_MR3 ) | int_mask;
-        }
-
-//
-// Clear pending interrupt flag
-//
-        EXTI->PR = EXTI_PR_PR3;
     }
 }
 
