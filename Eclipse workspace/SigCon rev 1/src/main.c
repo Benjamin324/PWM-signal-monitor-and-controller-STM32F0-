@@ -3,7 +3,7 @@
  * Undergraduate lab project for ECE 355 @University of Victoria
  * */
 
-//Header files
+//Including Header files
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -21,7 +21,6 @@
 //Clock boosting function
 //Present in every file
 void SystemClock48MHz( void )
-
 {
 //
 // Disable the PLL
@@ -67,6 +66,7 @@ void SystemClock48MHz( void )
 
 }
 
+//
 //Definitions
 //
 #define POT_MAX_RES 5000.0f // measured with a multimeter, 680ohms across pot pins, about 1.6kohms when pot set to middle of the turning wheel?
@@ -78,12 +78,15 @@ void SystemClock48MHz( void )
 // Maximum possible setting for overflow
 #define myTIM2_PERIOD ((uint32_t)0xFFFFFFFF)
 
+//Signal Source bit definition
 #define FUNCTION_GENERATOR 0
 #define TIMER_555 1
 
 
 //SPI HAL setup
 SPI_HandleTypeDef SPI_Handle;
+
+
 // Character specifications for LED Display (1 row = 8 bytes = 1 ASCII character)
 // Example: to display '4', retrieve 8 data bytes stored in Characters[52][X] row
 //          (where X = 0, 1, ..., 7) and send them one by one to LED Display.
@@ -218,7 +221,7 @@ unsigned char Characters[][8] = {
 		{0b00001000, 0b00001000, 0b00101010, 0b00011100, 0b00001000,0b00000000, 0b00000000, 0b00000000},  // ~
 		{0b00001000, 0b00011100, 0b00101010, 0b00001000, 0b00001000,0b00000000, 0b00000000, 0b00000000}   // <-
 	};
-// LED Display initialization commands
+// LED Display initialization commands given by manufacturer
 unsigned char oled_init_cmds[] =
 {
     0xAE,
@@ -242,39 +245,45 @@ unsigned char oled_init_cmds[] =
     0xA0
 };
 
+//
 //Global variables
+//
 unsigned int Freq = 0; //Measured frequency value
 unsigned int Res = 0; //Measured resistance value
 
-float pot_voltage, pot_resistance;
-uint16_t ADC_value;
+float pot_voltage, pot_resistance; //Potentiometer Resistance
+uint16_t ADC_value; // ADC() data register value
 
-volatile uint32_t timerPulses = 0;
+volatile uint32_t timerPulses = 0; //Number of clock pulses a timer elapses
 
-// Global variable indicating if TIM2 has been started
+//Indication if TIM2 has been started
 volatile uint32_t timerTriggered = 0;
 
-// global variable, signal source set to function generator by default
+//Signal source set to function generator by default
 volatile uint16_t signalSource = FUNCTION_GENERATOR; // FUNCTION_GENERATOR or TIMER_555
 
 
+//
+//Peripheral function declarations
+//
 
-//Peripheral Init declaration
+//SPI OLED
 void gpio_Init( void );
 void spi_Init( void );
-//Led Setup declaration
+void TIM3_Init(void);
 void led_Startup_Config(void);
+
+void refresh_OLED( void );
+void delay (int delay);
+
 void oled_Write(unsigned char);
 void oled_Write_Cmd(unsigned char);
 void oled_Write_Data(unsigned char);
+char Fn[] ="Fn Generator";
+char timer[] ="555 Timer";
 
-//Application(SPI Display) functions declaration
-void refresh_OLED( void );
-void TIM3_Init(void);
-void delay (int delay);
 
-// Buffer size = at most 16 characters per PAGE + terminating '\0'
-    char Buffer[17];
+
 
 //ADC / DAC
 void ADC_Init(void);
@@ -301,20 +310,23 @@ main(int argc, char* argv[])
 	        __STM32F0_DEVICE_VERSION_MAIN,
 	        __STM32F0_DEVICE_VERSION_SUB1,
 	        __STM32F0_DEVICE_VERSION_SUB2 );
+	//Startup Sequence
 	TIM2_Config();
 	TIM3_Init();
-	IRQ_Config();
 	gpio_Init();
+	IRQ_Config();
+
 	ADC_Init();
 	DAC_Init();
 	spi_Init();
 	led_Startup_Config();
 
-
+	//Application script
 	while(1){
 
 		//read adc potentiometer voltage through polling
 		ADC_value = ADC_Read();
+
 		//calculate digital value of pot voltage from ADC read
 		pot_voltage = ((float)ADC_value / 4095.0f) * POT_MAX_VOL;
 
@@ -357,6 +369,9 @@ void gpio_Init(void){
 
 }
 
+//Author: Spencer Renwick
+//Purpose: Initialize ADC peripheral
+//Registers/ Peripherals accessed: RCC->APB2ENR, ADC
 void ADC_Init() {
 	RCC->APB2ENR |= RCC_APB2ENR_ADCEN;
 
@@ -512,11 +527,23 @@ void oled_Write_Data( unsigned char data )
 //Author:	 Benjamin Amadi
 //Purpose: pretty obvious
 //Registers/Peripherals accessed: GPIOB, SPI2.
-//Future: use tim3 for delay instead of 40k iteration for loop
+//Future: use tim3 for delay instead of 40k iteration for loop DONE
 void refresh_OLED( void )
 {
-
-
+	//---------------------------------------------------------
+	//Reset Display betwwn refreshes, NOT implemented, disruptive
+	/*for(unsigned int PAGE = 0; PAGE <= 7; PAGE++){
+		   oled_Write_Cmd(0xB0+PAGE);
+		   oled_Write_Cmd(0x00);
+	        for(unsigned int SEG = 0; SEG <= 127; SEG++){
+	            oled_Write_Data(0x00);
+	        }
+	   }
+*/
+	//--------------------------------------------------------
+//COMMMENTED OUT
+// Buffer size = at most 16 characters per PAGE + terminating '\0'
+	   char Buffer[17];
 
     //snprintf( Buffer, sizeof( Buffer ), "R: %5u Ohms", Res );
     /* Buffer now contains your character ASCII codes for LED Display
@@ -528,9 +555,9 @@ void refresh_OLED( void )
 
 
 
-    snprintf( Buffer, sizeof( Buffer ), "R: %5u Ohms", Res );
+    snprintf( Buffer, sizeof( Buffer ), "%-16s",timer );
 
-    	oled_Write_Cmd(0xB2);
+    	oled_Write_Cmd(0xB0);
     	oled_Write_Cmd(0x03);
     	oled_Write_Cmd(0x10);
 
@@ -540,56 +567,50 @@ void refresh_OLED( void )
                 }
             }
 
-    snprintf( Buffer, sizeof( Buffer ), "F: %5u Hz", Freq );
-    /* Buffer now contains your character ASCII codes for LED Display
-       - select PAGE (LED Display line) and set starting SEG (column)
-       - for each c = ASCII code = Buffer[0], Buffer[1], ...,
-           send 8 bytes in Characters[c][0-7] to LED Display
-    */
-    oled_Write_Cmd(0xB4);
-	oled_Write_Cmd(0x03);
-	oled_Write_Cmd(0x10);
+           snprintf( Buffer, sizeof( Buffer ), "%-16s",Fn );
+           oled_Write_Cmd(0xB1);
+               	oled_Write_Cmd(0x03);
+               	oled_Write_Cmd(0x10);
 
-	//oled_Write_Cmd(0xB4);
-        for(int i = 0; (Buffer[i] != '\0'); i++){
-            for( int j = 0; j <= 7; j++){
-                oled_Write_Data( Characters [Buffer[i]] [j]);
-            }
-        }
+                       for(int i = 0; (Buffer[i] != '\0'); i++){
+                           for( int j = 0; j <= 7; j++){
+                               oled_Write_Data( Characters [Buffer[i]] [j]);
+                           }
+                       }
 
 
 
+                       snprintf( Buffer, sizeof( Buffer ), "<-" );
+  if(signalSource){//555 timer
 
-  if(signalSource){
-snprintf( Buffer, sizeof( Buffer ), "555 Timer" );
+
+
+	      	oled_Write_Cmd(0xB0);
+	      	oled_Write_Cmd(0x07);
+	      	oled_Write_Cmd(0x20);
+
+	              for(int i = 0; (Buffer[i] != '\0'); i++){
+	                  for( int j = 0; j <= 7; j++){
+	                      oled_Write_Data( Characters [Buffer[i]] [j]);
+	                  }
+	              }
 
   }
   else{
-	  snprintf( Buffer, sizeof( Buffer ), "Fn Generator" );
+	  oled_Write_Cmd(0xB1);
+	  	      	oled_Write_Cmd(0x07);
+	  	      	oled_Write_Cmd(0x20);
   }
-      /* Buffer now contains your character ASCII codes for LED Display
-         - select PAGE (LED Display line) and set starting SEG (column)
-         - for each c = ASCII code = Buffer[0], Buffer[1], ...,
-             send 8 bytes in Characters[c][0-7] to LED Display
-      */
-     oled_Write_Cmd(0xB0);
-  	oled_Write_Cmd(0x03);
-  	oled_Write_Cmd(0x10);
 
-  	//oled_Write_Cmd(0xB4);
-          for(int i = 0; (Buffer[i] != '\0'); i++){
-              for( int j = 0; j <= 7; j++){
-                  oled_Write_Data( Characters [Buffer[i]] [j]);
-              }
-          }
-          /* Wait for ~100 ms (for example) to get ~10 frames/sec refresh rate
-                 - You should use TIM3 to implement this delay (e.g., via polling)
-              */
 
-          delay(100);
+          delay(600);
 }
 
 
+//Author:	Benjamin Amadi
+//Purpose: External interrupt config
+//Registers/Peripherals accessed: RCC, GPIOA,B,SYSCFG,EXTI
+//Future: use tim3 for delay instead of 40k iteration for loop DONE
 void IRQ_Config(void)
 {
 //
@@ -872,15 +893,14 @@ void TIM2_IRQHandler()
 
 void TIM3_Init(void){
 	RCC->APB1ENR |= RCC_APB1ENR_TIM3EN;
-	TIM3->PSC=48000000/1000;
-	TIM3->ARR=63999;
+	TIM3->PSC=48000;
 	TIM3->CNT=0;
 	TIM3->CR1=1;
 
 }
 
 void delay (int delay){
-	TIM3->ARR=delay;//to b changed to input variable
+	TIM3->ARR=delay;
 	while(!(TIM3->SR&TIM_SR_UIF)){} //wait UIF to be set
 	TIM3->SR&=~TIM_SR_UIF;
 }
