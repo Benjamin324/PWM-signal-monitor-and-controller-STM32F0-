@@ -256,6 +256,7 @@ volatile uint32_t timerTriggered = 0;
 volatile uint16_t signalSource = FUNCTION_GENERATOR; // FUNCTION_GENERATOR or TIMER_555
 
 
+
 //Peripheral Init declaration
 void gpio_Init( void );
 void spi_Init( void );
@@ -432,7 +433,6 @@ void led_Startup_Config(void){
    for(unsigned int PAGE = 0; PAGE <= 7; PAGE++){
 	   oled_Write_Cmd(0xB0+PAGE);
 	   oled_Write_Cmd(0x00);
-	   oled_Write_Cmd(0x10);
         for(unsigned int SEG = 0; SEG <= 127; SEG++){
             oled_Write_Data(0x00);
         }
@@ -555,6 +555,28 @@ void refresh_OLED( void )
     */
    for(int i = 0; i < 100; i++){}
 
+  if(signalSource){
+snprintf( Buffer, sizeof( Buffer ), "555 Timer" );
+
+  }
+  else{
+	  snprintf( Buffer, sizeof( Buffer ), "Fn Generator" );
+  }
+      /* Buffer now contains your character ASCII codes for LED Display
+         - select PAGE (LED Display line) and set starting SEG (column)
+         - for each c = ASCII code = Buffer[0], Buffer[1], ...,
+             send 8 bytes in Characters[c][0-7] to LED Display
+      */
+     oled_Write_Cmd(0xB0);
+  	oled_Write_Cmd(0x03);
+  	oled_Write_Cmd(0x10);
+
+  	//oled_Write_Cmd(0xB4);
+          for(int i = 0; (Buffer[i] != '\0'); i++){
+              for( int j = 0; j <= 7; j++){
+                  oled_Write_Data( Characters [Buffer[i]] [j]);
+              }
+          }
 
 }
 
@@ -611,9 +633,11 @@ void SelectExternalSource()
     if( signalSource == FUNCTION_GENERATOR ) {
     	EXTI->IMR |= ((uint32_t)0x00000004);    // function gen EXTI2 Interrupt enabled
     	EXTI->RTSR |= ((uint32_t)0x00000004);   // Rising-edge trigger
+
     } else { // TIMER_555
     	EXTI->IMR |= ((uint32_t)0x00000008);    // 555 timer EXTI3 Interrupt enabled
     	EXTI->RTSR |= ((uint32_t)0x00000008);   // Rising-edge trigger
+
     }
 
 }
