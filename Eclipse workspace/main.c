@@ -6,6 +6,7 @@
 //Header files
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 #include "diag/Trace.h"
 #include <string.h>
 #include "cmsis/cmsis_device.h"
@@ -66,7 +67,7 @@ void SystemClock48MHz( void )
 }
 //Definitions
 
-#define POT_MAX_RES 680.0f // measured with a multimeter, 680ohms across pot pins, about 1.6kohms when pot set to middle of the turning wheel?
+#define POT_MAX_RES 5000.0f // measured with a multimeter, 680ohms across pot pins, about 1.6kohms when pot set to middle of the turning wheel?
 #define POT_MAX_VOL 3.321f // measured with a multimeter, 3.321V across pot pins. Lower limit is 0V
 
 // Clock prescaler for TIM2 timer: no prescaling
@@ -281,7 +282,6 @@ uint16_t GetCurrentSignalSource(void);
 void IRQ_Config(void);
 void TIM2_Config();
 
-unsigned int Frequency = 0;
 
 
 int
@@ -314,14 +314,14 @@ main(int argc, char* argv[])
 		Res = pot_resistance;
 
 		// for testing
-		trace_printf("ADC Voltage: %f V, ", pot_voltage);
-		trace_printf("ADC Resistance: %f Ohms\n", pot_resistance);
+		//trace_printf("ADC Voltage: %f V, ", pot_voltage);
+		//trace_printf("ADC Resistance: %f Ohms\n", pot_resistance);
 
 		//write DAC value to PA4 output
 		DAC_Write(ADC_value); // oscilloscope reads from PA4 a max output of 2.95V
 
 		refresh_OLED();
-		Freq=Freq+1;
+		//Freq=Freq+1;
 
 	}
 }
@@ -521,7 +521,17 @@ void refresh_OLED( void )
 
 
 
-    //snprintf( Buffer, sizeof( Buffer ), "R: %5u Ohms", Res );
+    snprintf( Buffer, sizeof( Buffer ), "R: %5u Ohms", Res );
+
+    	oled_Write_Cmd(0xB2);
+    	oled_Write_Cmd(0x03);
+    	oled_Write_Cmd(0x10);
+
+            for(int i = 0; (Buffer[i] != '\0'); i++){
+                for( int j = 0; j <= 7; j++){
+                    oled_Write_Data( Characters [Buffer[i]] [j]);
+                }
+            }
 
     snprintf( Buffer, sizeof( Buffer ), "F: %5u Hz", Freq );
     /* Buffer now contains your character ASCII codes for LED Display
@@ -529,7 +539,7 @@ void refresh_OLED( void )
        - for each c = ASCII code = Buffer[0], Buffer[1], ...,
            send 8 bytes in Characters[c][0-7] to LED Display
     */
-    oled_Write_Cmd(0xB2);
+    oled_Write_Cmd(0xB4);
 	oled_Write_Cmd(0x03);
 	oled_Write_Cmd(0x10);
 
@@ -565,7 +575,14 @@ void IRQ_Config(void)
     GPIOB->MODER &= 0xFFFFFFCF;     // Set PB2 as an input with no pull-up/down
     GPIOB->PUPDR &= 0xFFFFFFCF;
 
-    SelectExternalSource( );
+    GPIOB->MODER &= 0xFFFFFF6F;		// Set PB3 as an input with no pull-up/down
+    GPIOB->PUPDR &= 0xFFFFFF6F;
+
+
+    EXTI->IMR |= ((uint32_t)0x00000001);    // user button Interrupt enabled
+    EXTI->RTSR |= ((uint32_t)0x00000001);   // Rising-edge trigger
+
+    SelectExternalSource();
 }
 
 void SelectExternalSource()
@@ -588,6 +605,9 @@ void SelectExternalSource()
 //
     NVIC->ISER[0] = (uint32_t)0X00000060;
 
+    //NVIC_EnableIRQ(EXTI2_3_IRQn);
+
+
 //
 // Specify IRQ Priority for EXTI1 = IRQ6
 //
@@ -597,14 +617,40 @@ void SelectExternalSource()
 //
 // Configure EXTI2 line for function generator signal
 //
-    EXTI->IMR |= ((uint32_t)0x00000004);    // Interrupt enabled
-    EXTI->RTSR |= ((uint32_t)0x00000004);   // Rising-edge trigger
+
+
+
+    if( signalSource == FUNCTION_GENERATOR ) {
+    	EXTI->IMR |= ((uint32_t)0x00000004);    // Interrupt enabled
+    	EXTI->RTSR |= ((uint32_t)0x00000004);   // Rising-edge trigger
+    } else { // TIMER_555
+    	EXTI->IMR |= ((uint32_t)0x00000008);    // Interrupt enabled
+    	EXTI->RTSR |= ((uint32_t)0x00000008);   // Rising-edge trigger
+    }
 
 //
-// Select PB2 as the interrupt source
+// Select PA0, PB2, PB3 as the interrupt source
 //
+    //SYSCFG->EXTICR[0] = 0x00001100;
     SYSCFG->EXTICR[0] = 0x00000100;
+
 }
+
+//USER button interrupt handler
+void EXTI0_1_IRQHandler() {
+
+	if( (EXTI->PR & EXTI_PR_PR0) != 0 ) {
+		EXTI->PR = EXTI_PR_PR0;
+
+		signalSource ^= 1;
+
+		trace_printf("user button pressed");
+
+		SelectExternalSource();
+	}
+
+}
+
 
 void TIM2_Config()
 {
@@ -699,18 +745,18 @@ void EXTI2_3_IRQHandler()
         {
             timerPulses = TIM2->CNT;
             int_mask = EXTI->IMR &  EXTI_IMR_MR2;
-            EXTI->IMR &= ~EXTI_IMR_MR2;              // Mask EXTI1 interrupts
+            EXTI->IMR &= ~EXTI_IMR_MR2;              // Mask EXTI2 interrupts
 
 
             timerTriggered = 0;
             sigFrequency = ((double)SystemCoreClock)/ ((double)timerPulses);
-            Frequency = (unsigned int)sigFrequency;
+            Freq = (unsigned int)(round(sigFrequency));
 
 
-            trace_printf( "%10d %8.1f\r", timerPulses, sigFrequency );
+            //trace_printf( "%10d %8.1f\r", timerPulses, sigFrequency );
 
 //
-// Unmask EXTI2 or EXTI3 interrupts
+// Unmask EXTI2 interrupts
 //
             EXTI->IMR |= ( EXTI->IMR & ~EXTI_IMR_MR2 ) | int_mask;
         }
@@ -736,6 +782,66 @@ void TIM2_IRQHandler()
 
         TIM2->SR &= ~(TIM_SR_UIF);              // Clear update interrupt flag
         TIM2->CR1 |= TIM_CR1_CEN;               // Restart stopped timer
+    }
+}
+
+void EXTI3_3_IRQHandler() {
+    double
+        sigFrequency = 0;
+
+    unsigned int
+        int_mask;
+
+//
+// Check if EXTI3 interrupt pending flag is indeed set
+//
+    if ((EXTI->PR &  EXTI_PR_PR3 ) != 0)
+    {
+
+//
+// Stop timer
+//
+        TIM2->CR1 &= ~(TIM_CR1_CEN);
+
+//
+// First edge reset the count and start the timer
+//
+        if (timerTriggered == 0)
+        {
+            timerPulses = 0;
+            timerTriggered = 1;
+
+            TIM2->CNT = 0x00000000;             // Clear count register
+            TIM2->CR1 |= TIM_CR1_CEN;           // Start timer
+        }
+
+//
+// Second edge stop the counter and compute the period and frequency
+//
+        else
+        {
+            timerPulses = TIM2->CNT;
+            int_mask = EXTI->IMR &  EXTI_IMR_MR3;
+            EXTI->IMR &= ~EXTI_IMR_MR3;              // Mask EXTI3 interrupts
+
+
+            timerTriggered = 0;
+            sigFrequency = ((double)SystemCoreClock)/ ((double)timerPulses);
+            Freq = (unsigned int)(round(sigFrequency));
+
+
+            trace_printf( "%10d %8.1f\r", timerPulses, sigFrequency );
+
+//
+// Unmask EXTI3 interrupts
+//
+            EXTI->IMR |= ( EXTI->IMR & ~EXTI_IMR_MR3 ) | int_mask;
+        }
+
+//
+// Clear pending interrupt flag
+//
+        EXTI->PR = EXTI_PR_PR3;
     }
 }
 
