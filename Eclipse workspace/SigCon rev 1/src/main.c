@@ -82,13 +82,13 @@ void SystemClock48MHz( void )
 #define FUNCTION_GENERATOR 0
 #define TIMER_555 1
 
+int debounce = 50;
+int lastState;
 
 //SPI HAL setup
 SPI_HandleTypeDef SPI_Handle;
 
-//Debounce functionality
-//volatile int btnState = GPIOA->ODR;
-//int prevBtnState = 0;
+
 
 
 // Character specifications for LED Display (1 row = 8 bytes = 1 ASCII character)
@@ -302,8 +302,6 @@ void SelectExternalSource(void);
 void IRQ_Config(void);
 void TIM2_Config();
 
-//debounce
-int debounce(void);
 
 
 int
@@ -348,7 +346,6 @@ main(int argc, char* argv[])
 		DAC_Write(ADC_value); // oscilloscope reads from PA4 a max output of 2.95V
 
 		refresh_OLED();
-		//Freq=Freq+1;
 
 	}
 }
@@ -386,7 +383,7 @@ void ADC_Init() {
 	ADC1->CR = ADC_CR_ADEN;
 	//wait for ADRDY = 1 before proceeding with the conversion
 	while( !(ADC1->ISR &= ADC_ISR_ADRDY) );
-	ADC1->SMPR = 3;
+	ADC1->SMPR = 1;
 }
 
 void DAC_Init() {
@@ -443,11 +440,11 @@ void led_Startup_Config(void){
 	//Drive PB11 low. GPIOB->BSSR = 1
     GPIOB->BSRR |= GPIO_BSRR_BR_11;
 	//Run a 40k for loop iteration or implement a 10ms timer
-    delay(100);
+   for(int i = 0; i >=40000; i++){}
 	//Drive PB11 high GPIOB->IDR11 = 1
     GPIOB->ODR = GPIO_ODR_11;
 	//Run a 40k for loop iteration or implement a 10ms timer
-    delay(100);
+    for(int i = 0; i >=40000; i++){}
 	//Send initialization commands to LED Display
     for ( unsigned int i = 0; i < sizeof( oled_init_cmds ); i++ )
     {
@@ -545,8 +542,8 @@ void refresh_OLED( void )
 	        for(unsigned int SEG = 0; SEG <= 127; SEG++){
 	            oled_Write_Data(0x00);
 	        }
-	   }
-*/
+	   }*/
+
 	//--------------------------------------------------------
 //COMMMENTED OUT
 	// Buffer size = at most 16 characters per PAGE + terminating '\0'
@@ -595,17 +592,13 @@ void refresh_OLED( void )
 
 
 	  if(signalSource){//555 timer
-	snprintf( Buffer, sizeof( Buffer ), "%-16s",timer );
+	snprintf( Buffer, sizeof( Buffer ), "%-15s",timer );
 
 	  }
 	  else{
-		  snprintf( Buffer, sizeof( Buffer ), "%-16s",Fn );
+		  snprintf( Buffer, sizeof( Buffer ), "%-15s",Fn );
 	  }
-	      /* Buffer now contains your character ASCII codes for LED Display
-	         - select PAGE (LED Display line) and set starting SEG (column)
-	         - for each c = ASCII code = Buffer[0], Buffer[1], ...,
-	             send 8 bytes in Characters[c][0-7] to LED Display
-	      */
+
 	     oled_Write_Cmd(0xB0);
 	  	oled_Write_Cmd(0x03);
 	  	oled_Write_Cmd(0x10);
@@ -616,13 +609,13 @@ void refresh_OLED( void )
 	                  oled_Write_Data( Characters [Buffer[i]] [j]);
 	              }
 	          }
-	          /* Wait for ~100 ms (for example) to get ~10 frames/sec refresh rate
-	                 - You should use TIM3 to implement this delay (e.g., via polling)
-	              */
 
 
 
-          delay(100);
+
+	          for(int i = 0; i >=40000; i++){}
+          //while(!(TIM3->SR&TIM_SR_UIF)){}
+        //  TIM3->SR&=~TIM_SR_UIF;
 }
 
 
@@ -687,12 +680,16 @@ void SelectExternalSource()
     	EXTI->IMR |= ((uint32_t)0x00000008);    // 555 timer EXTI3 Interrupt enabled
     	EXTI->RTSR |= ((uint32_t)0x00000008);   // Rising-edge trigger
 
+
     }
 
 }
 
 //USER button interrupt handler
 void EXTI0_1_IRQHandler() {
+	lastState = TIM3->CNT;
+
+	//if ((TIM3->CNT - lastState) > debounce){
 
 	if( (EXTI->PR & EXTI_PR_PR0) != 0 ) {
 		EXTI->PR = EXTI_PR_PR0;
@@ -703,6 +700,9 @@ void EXTI0_1_IRQHandler() {
 
 		SelectExternalSource();
 	}
+	//lastState = TIM3->CNT;
+	//}
+
 
 }
 
@@ -913,16 +913,52 @@ void TIM2_IRQHandler()
 
 void TIM3_Init(void){
 	RCC->APB1ENR |= RCC_APB1ENR_TIM3EN;
-	TIM3->PSC=48000;
-	TIM3->CNT=0;
-	TIM3->CR1=1;
+	TIM3->PSC=47999;
+	TIM3->ARR = 0XFFFFFFFFF;
 
+    TIM3->EGR = ((uint16_t)0x0001);
+
+//
+// Assign TIM2 interrupt priority = 0 in NVIC
+//
+    NVIC_SetPriority(TIM3_IRQn, 0);
+
+//
+// Same as: NVIC->IP[3] = ((uint32_t)0x00FFFFFF);
+//
+// Enable TIM2 interrupts in NVIC
+//
+    NVIC_EnableIRQ(TIM3_IRQn);
+
+//
+// Same as: NVIC->ISER[0] = ((uint32_t)0x00000800)
+//
+
+//
+// Enable update interrupt generation
+//
+    TIM3->DIER |= TIM_DIER_UIE;
+//TIM3->CR1 |= TIM_CR1_CEN;
+
+}
+void TIM3_IRQHandler()
+{
+//
+// Check if update interrupt flag is indeed set
+//
+    if ((TIM3->SR & TIM_SR_UIF) != 0)
+    {
+        trace_printf("\n*** Overflow! ***\n");
+
+        TIM3->SR &= ~(TIM_SR_UIF);              // Clear update interrupt flag
+        TIM3->CNT = 0;
+        TIM3->CR1 |= TIM_CR1_CEN;               // Restart stopped timer
+    }
 }
 
 void delay (int delay){
 	TIM3->ARR=delay;
-	while(!(TIM3->SR&TIM_SR_UIF)){} //wait UIF to be set
-	TIM3->SR&=~TIM_SR_UIF;
+
 }
 
 
