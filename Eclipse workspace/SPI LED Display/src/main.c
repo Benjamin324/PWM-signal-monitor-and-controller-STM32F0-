@@ -237,7 +237,8 @@ void led_Startup_Config(void);
 void oled_Write(unsigned char);
 void oled_Write_Cmd(unsigned char);
 void oled_Write_Data(unsigned char);
-
+void TIM3_init(void);
+void delay (int delay);
 //Application(SPI Display) functions declaration
 void refresh_OLED( void );
 
@@ -247,7 +248,10 @@ main(int argc, char* argv[])
 {
 	gpio_Init();
 	spi_Init();
+	TIM3_init();
 	led_Startup_Config();
+
+
 	while(1){
 
 	refresh_OLED();
@@ -302,11 +306,15 @@ void led_Startup_Config(void){
 	//Drive PB11 low. GPIOB->BSSR = 1
     GPIOB->BSRR |= GPIO_BSRR_BR_11;
 	//Run a 40k for loop iteration or implement a 10ms timer
-    for(int i = 0; i < 40000; i++){}
+    TIM3->ARR=63999;//to b changed to input variable
+    	while(!(TIM3->SR&TIM_SR_UIF)){} //wait UIF to be set
+    	TIM3->SR&=~TIM_SR_UIF;
 	//Drive PB11 high GPIOB->IDR11 = 1
     GPIOB->ODR = GPIO_ODR_11;
 	//Run a 40k for loop iteration or implement a 10ms timer
-     for(int i = 0; i < 40000; i++){}
+    TIM3->ARR=63999;//to b changed to input variable
+    	while(!(TIM3->SR&TIM_SR_UIF)){} //wait UIF to be set
+    	TIM3->SR&=~TIM_SR_UIF;
 	//Send initialization commands to LED Display
     for ( unsigned int i = 0; i < sizeof( oled_init_cmds ); i++ )
     {
@@ -433,6 +441,26 @@ void refresh_OLED( void )
    for(int i = 0; i < 10000; i++){}
 
 
+}
+
+//Author: Benjamin Amadi
+//Purpose: Init TIM3
+//Registers/Peripherals accessed: RCC,TIM3
+//https://blog.embeddedexpert.io/working-with-stm32-and-timers-delay-using-timer/
+
+void TIM3_init(void){
+	RCC->APB1ENR |= RCC_APB1ENR_TIM3EN;
+	TIM3->PSC=249;
+	TIM3->ARR=63999;
+	TIM3->CNT=0;
+	TIM3->CR1=0x1;
+
+}
+
+void delay (int delay){
+	TIM3->ARR=63999;//to b changed to input variable
+	while(!(TIM3->SR&TIM_SR_UIF)){} //wait UIF to be set
+	TIM3->SR&=~TIM_SR_UIF;
 }
 
 
